@@ -122,163 +122,70 @@ def sensor_read(req: func.HttpRequest) -> func.HttpResponse:
 
 @app.route(route="sensor/ui")
 def sensor_ui(req: func.HttpRequest) -> func.HttpResponse:
-        """Serve a tiny HTML page that polls `/api/sensor/read` and displays values."""
-        html = """
-            <!doctype html>
-            <html>
-            <head>
-                <meta charset="utf-8" />
-                <title>Sensor Live - All Sensors</title>
-                <style>
-                    body { font-family: system-ui, sans-serif; padding: 1rem; }
-                    table { border-collapse: collapse; width: 100%; }
-                    th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-                    th { background: #f4f4f4; }
-                    tr:nth-child(even) { background: #fafafa; }
-                    #controls { margin-bottom: 1rem; }
-                    .container { display: flex; gap: 20px; align-items: flex-start; }
-                    .left { flex: 1; min-width: 0; }
-                    .right { width: 260px; }
-                    #sensors { width: 100%; }
-                    #sensors tbody { max-height: 600px; overflow: auto; display: block; }
-                    #sensors thead, #sensors tbody tr { display: table; width: 100%; table-layout: fixed; }
-                    #metrics-summary { margin-bottom: 12px; max-width: 720px; }
-                    #ranges { width: 100%; }
-                    .out-of-range { background: #ffe6e6; color: #900; font-weight: 600; }
-                    .in-range { background: #e6ffe6; color: #060; font-weight: 600; }
-                </style>
-            </head>
-            <body>
-                <h1>Live Sensors (All)</h1>
-                <div id="controls">
-                    <label>Polling interval (ms): <input id="interval" value="1000" size="6" /></label>
-                    <button id="start">Start</button>
-                    <button id="stop" disabled>Stop</button>
-                </div>
-
-                <div class="container">
-                    <div class="left">
-                        <table id="metrics-summary">
-                            <thead>
-                                <tr><th>Metric</th><th>Unit</th><th>Notes</th></tr>
-                            </thead>
-                            <tbody>
-                                <tr><td>Temperature</td><td>°C</td><td>Ambient temperature</td></tr>
-                                <tr><td>Wind</td><td>m/s</td><td>Wind speed</td></tr>
-                                <tr><td>Relative Humidity</td><td>%</td><td>Relative humidity</td></tr>
-                                <tr><td>CO2</td><td>ppm</td><td>Carbon dioxide level</td></tr>
-                            </tbody>
-                        </table>
-
-                        <table id="sensors">
-                    <thead>
-                        <tr>
-                            <th>Sensor ID</th>
-                            <th>Timestamp</th>
-                            <th>Temperature (°C)</th>
-                            <th>Wind (m/s)</th>
-                            <th>Relative Humidity (%)</th>
-                            <th>CO2 (ppm)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                    </tbody>
-                        </table>
-                    </div>
-                    <div class="right">
-                        <h3>Expected ranges</h3>
-                        <table id="ranges">
-                            <thead>
-                                <tr><th>Data</th><th>Range</th></tr>
-                            </thead>
-                            <tbody>
-                                <tr><td>Temperature</td><td>5 .. 18</td></tr>
-                                <tr><td>Wind speed</td><td>12 .. 24</td></tr>
-                                <tr><td>Relative Humidity</td><td>30 .. 60</td></tr>
-                                <tr><td>CO2</td><td>400 .. 1600</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <script>
-                    let timer = null;
-                    const startBtn = document.getElementById('start');
-                    const stopBtn = document.getElementById('stop');
-                    const intervalInput = document.getElementById('interval');
-                    const tbody = document.querySelector('#sensors tbody');
-
-                    function renderTable(data){
-                        // data is an array of readings for all sensors
-                        tbody.innerHTML = '';
-                            data.forEach(r => {
-                                const tr = document.createElement('tr');
-                                const ts = new Date(r.ts * 1000).toLocaleString();
-                                // define expected ranges (from spec)
-                                const ranges = {
-                                    temperature: [5, 18],
-                                    wind: [12, 24],
-                                    relative_humidity: [30, 60],
-                                    co2: [400, 1600]
-                                };
-
-                                const tempClass = (r.temperature < ranges.temperature[0] || r.temperature > ranges.temperature[1]) ? 'out-of-range' : 'in-range';
-                                const windClass = (r.wind < ranges.wind[0] || r.wind > ranges.wind[1]) ? 'out-of-range' : 'in-range';
-                                const humClass = (r.relative_humidity < ranges.relative_humidity[0] || r.relative_humidity > ranges.relative_humidity[1]) ? 'out-of-range' : 'in-range';
-                                const co2Class = (r.co2 < ranges.co2[0] || r.co2 > ranges.co2[1]) ? 'out-of-range' : 'in-range';
-
-                                tr.innerHTML = `
-                                    <td>${r.sensor_id}</td>
-                                    <td>${ts}</td>
-                                    <td class="${tempClass}">${r.temperature.toFixed(2)}</td>
-                                    <td class="${windClass}">${r.wind.toFixed(2)}</td>
-                                    <td class="${humClass}">${r.relative_humidity.toFixed(1)}</td>
-                                    <td class="${co2Class}">${r.co2}</td>
-                                `;
-                                tbody.appendChild(tr);
-                            });
-                    }
-
-                    async function fetchAll(){
-                        try{
-                            const res = await fetch('/api/sensor/read');
-                            if(!res.ok) throw new Error('HTTP ' + res.status);
-                            const j = await res.json();
-                            if(Array.isArray(j)){
-                                renderTable(j);
-                            } else {
-                                // if a single object is returned, wrap it
-                                renderTable([j]);
-                            }
-                        }catch(e){
-                            tbody.innerHTML = '<tr><td colspan="6">Error: ' + e + '</td></tr>';
-                        }
-                    }
-
-                    startBtn.addEventListener('click', ()=>{
-                        const ms = Math.max(100, parseInt(intervalInput.value||1000));
-                        if(timer) clearInterval(timer);
-                        fetchAll();
-                        timer = setInterval(fetchAll, ms);
-                        startBtn.disabled = true;
-                        stopBtn.disabled = false;
-                    });
-
-                    stopBtn.addEventListener('click', ()=>{
-                        if(timer) clearInterval(timer);
-                        timer = null;
-                        startBtn.disabled = false;
-                        stopBtn.disabled = true;
-                    });
-
-                    // auto-start
-                    startBtn.click();
-                </script>
-            </body>
-            </html>
-            """
-        return func.HttpResponse(html, status_code=200, mimetype='text/html')
-
+    """Serve a dark 'hacker terminal' UI that polls `/api/sensor/read` and highlights ranges."""
+    html = """
+    <!doctype html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width,initial-scale=1" />
+      <title>Live Sensors — Terminal</title>
+      <style>
+        :root{--bg:#01040a;--panel:#051226;--muted:#89b7d6;--accent:#3bd1ff;--good:#36ff99;--bad:#ff5c7a}
+        html,body{height:100%}
+        body{margin:0;background:linear-gradient(180deg,var(--bg),#021025 160%);color:var(--muted);font-family:Consolas,monaco,monospace;padding:18px}
+        h1{margin:0 0 12px;color:var(--accent)}
+        .controls{margin-bottom:12px}
+                input,button{background:transparent;border:1px solid rgba(59,209,255,0.12);color:var(--muted);padding:6px 8px;border-radius:6px}
+                button{cursor:pointer;border-color:rgba(59,209,255,0.18);transition:all 150ms ease}
+                /* disabled visual state: show a dimmed / tinted appearance and not-allowed cursor */
+                button:disabled{
+                    opacity:0.5;
+                    color: rgba(59,209,255,0.35);
+                    border-color: rgba(59,209,255,0.06);
+                    background: rgba(59,209,255,0.02);
+                    cursor: not-allowed;
+                    box-shadow: none;
+                }
+                /* enabled primary accent for clickable buttons */
+                button:enabled{ color: var(--accent) }
+        .container{display:flex;gap:18px;align-items:flex-start}
+        .left{flex:1;min-width:0}
+        .panel{background:linear-gradient(180deg,var(--panel),rgba(6,14,28,0.85));padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.02)}
+        table{width:100%;border-collapse:collapse}
+        thead th{color:var(--accent);text-align:left;padding:8px}
+        td{padding:10px;border-bottom:1px dashed rgba(255,255,255,0.03)}
+        .in-range{color:var(--good);font-weight:700}
+        .out-of-range{color:var(--bad);font-weight:700}
+        @media(max-width:900px){.container{flex-direction:column}}
+      </style>
+    </head>
+    <body>
+            <h1>Live Sensors (All)</h1>
+            <div class="controls">
+                <label>Polling ms: <input id="interval" value="1000" size="6"></label>
+                <button id="start">Start</button>
+                <button id="stop" disabled>Stop</button>
+                <span id="ranges-inline" style="margin-left:12px;color:rgba(255,255,255,0.5);font-size:0.95em">Ranges: Temp 5–18°C | Wind 12–24 m/s | RH 30–60% | CO2 400–1600 ppm</span>
+            </div>
+      <div class="container">
+        <div class="left panel">
+          <table id="sensors"><thead><tr><th>Sensor</th><th>Time</th><th>Temp</th><th>Wind</th><th>RH</th><th>CO2</th></tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+      <script>
+        let timer=null;const tbody=document.querySelector('#sensors tbody');
+    function render(data){tbody.innerHTML='';data.forEach(r=>{const tr=document.createElement('tr');const d=new Date(r.ts*1000);const ts=d.toLocaleString()+'.'+String(d.getMilliseconds()).padStart(3,'0');const ranges={temperature:[5,18],wind:[12,24],relative_humidity:[30,60],co2:[400,1600]};const tcls=(r.temperature<ranges.temperature[0]||r.temperature>ranges.temperature[1])?'out-of-range':'in-range';const wcls=(r.wind<ranges.wind[0]||r.wind>ranges.wind[1])?'out-of-range':'in-range';const hcls=(r.relative_humidity<ranges.relative_humidity[0]||r.relative_humidity>ranges.relative_humidity[1])?'out-of-range':'in-range';const ccls=(r.co2<ranges.co2[0]||r.co2>ranges.co2[1])?'out-of-range':'in-range';tr.innerHTML=`<td>${r.sensor_id}</td><td>${ts}</td><td class="${tcls}">${r.temperature.toFixed(2)}</td><td class="${wcls}">${r.wind.toFixed(2)}</td><td class="${hcls}">${r.relative_humidity.toFixed(1)}</td><td class="${ccls}">${r.co2}</td>`;tbody.appendChild(tr)})}
+        async function fetchAll(){try{const res=await fetch('/api/sensor/read');if(!res.ok)throw new Error(res.status);const j=await res.json();render(Array.isArray(j)?j:[j])}catch(e){tbody.innerHTML='<tr><td colspan="6">Error: '+e+'</td></tr>'}}
+        document.getElementById('start').addEventListener('click',()=>{const ms=Math.max(100,parseInt(document.getElementById('interval').value||1000));if(timer)clearInterval(timer);fetchAll();timer=setInterval(fetchAll,ms);document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false});
+        document.getElementById('stop').addEventListener('click',()=>{if(timer)clearInterval(timer);timer=null;document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true});
+        document.getElementById('start').click();
+      </script>
+    </body>
+    </html>
+    """
+    return func.HttpResponse(html, status_code=200, mimetype='text/html')
+    
 
 @app.route(route="sensor/stats")
 def sensor_stats(req: func.HttpRequest) -> func.HttpResponse:
